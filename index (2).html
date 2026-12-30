@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Well Do You Know Me?</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+body{margin:0;background:#fde3ea;color:#4a1030;font:1.1rem/1.4 system-ui,sans-serif;text-align:center}
+main{max-width:26rem;margin:auto;padding:1.25rem}
+button,input{width:100%;box-sizing:border-box;font:inherit;padding:.8rem;margin-top:.7rem;border-radius:.8rem;border:2px solid #c2255c;background:#fff;color:#4a1030}
+.main{background:#c2255c;color:#fff;font-weight:700}
+p{white-space:pre-line}
+</style>
+</head>
+<body>
+<main>
+<h1>How well do you know me?</h1>
+<button id="lang">हिंदी</button>
+<div id="start">
+<input id="name" placeholder="Your name" maxlength="12">
+<button class="main" id="make">Create a room</button>
+<input id="code" placeholder="Or type the room code" maxlength="4">
+<button id="join">Join room</button>
+</div>
+<p id="msg" role="status"></p>
+<div id="game"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const Q=[
+["gets a surprise day off. What happens?","Sleep","Go out","Cook","Watch TV"],
+["can never refuse which snack?","Samosa","Ice cream","Pani puri","Chocolate"],
+["gets most annoyed by?","Slow internet","Being woken up","Noise","Waiting"],
+["finds ₹10,000. Where does it go?","Savings","Shopping","Family treat","Travel"],
+["picks which dream holiday?","Mountains","Beach","Abroad","Stay home"],
+["does what when angry?","Goes silent","Speaks loudly","Eats","Cleans"],
+["calls whom first with good news?","Mum","Dad","Brother or sister","A friend"],
+["has which secret talent?","Cooking","Singing","Fixing things","Napping anywhere"],
+["would hate to lose what for a week?","Phone","Chai or coffee","TV","Pillow"],
+["is where at a wedding?","Food counter","Dance floor","Chatting","Finding a chair"]];
+const H=[
+["को अचानक छुट्टी मिले तो?","सोना","बाहर घूमना","खाना बनाना","टीवी देखना"],
+["किस नाश्ते को कभी मना नहीं करते?","समोसा","आइसक्रीम","पानी पूरी","चॉकलेट"],
+["को सबसे ज़्यादा चिढ़ किससे होती है?","धीमा इंटरनेट","नींद से जगाना","शोर","इंतज़ार"],
+["को ₹10,000 मिलें तो?","बचत","खरीदारी","परिवार को दावत","यात्रा"],
+["की सपनों की छुट्टी कौन-सी है?","पहाड़","समुद्र तट","विदेश","घर पर रहना"],
+["गुस्से में क्या करते हैं?","चुप हो जाना","ज़ोर से बोलना","खाना","सफ़ाई करना"],
+["खुशखबरी सबसे पहले किसे बताते हैं?","माँ","पापा","भाई या बहन","दोस्त"],
+["का छुपा हुनर क्या है?","खाना बनाना","गाना","चीज़ें ठीक करना","कहीं भी सो जाना"],
+["को एक हफ़्ते किसके बिना सबसे मुश्किल होगी?","फ़ोन","चाय या कॉफ़ी","टीवी","तकिया"],
+["शादी में कहाँ मिलते हैं?","खाने के काउंटर पर","डांस फ़्लोर पर","गप्पें मारते","कुर्सी ढूँढते"]];
+const T={en:{title:"How well do you know me?",name:"Your name",make:"Create a room",code:"Or type the room code",join:"Join room",room:"Room code: ",inroom:"In the room:",start:"Start game",locked:"Locked in. Waiting for the others…",pick:"Pick your true answer.",guess:"Guess the answer of ",reveal:"Reveal now",picked:" picked: ",none:"no answer",board:"Leaderboard",next:"Next question"},
+hi:{title:"आप मुझे कितना जानते हैं?",name:"आपका नाम",make:"रूम बनाएँ",code:"या रूम कोड लिखें",join:"रूम में जुड़ें",room:"रूम कोड: ",inroom:"रूम में:",start:"खेल शुरू करें",locked:"जवाब दर्ज हो गया। बाकी लोगों का इंतज़ार…",pick:"अपना सच्चा जवाब चुनें।",guess:"जवाब का अंदाज़ा लगाएँ: ",reveal:"अभी दिखाएँ",picked:" का जवाब: ",none:"कोई जवाब नहीं",board:"लीडरबोर्ड",next:"अगला सवाल"}};
+let lang="en",last=null;
+const PREFIX="knowme-family-";
+let gain=[],players=[],round=-1,answers={},phase="lobby",me,hostConn;
+
+function el(tag,text,fn,cls){
+const e=document.createElement(tag);e.textContent=text;
+if(fn)e.onclick=fn;if(cls)e.className=cls;
+$("game").append(e);return e}
+
+function board(s,t){
+el("h3",t.board);
+el("p",[...s.players].sort((a,b)=>b.score-a.score).map(p=>p.name+": "+p.score+(s.gain.includes(p.name)?"  (+1)":"")).join("\n"))}
+
+function render(s){
+last=s;const t=T[lang];
+$("game").replaceChildren();
+if(s.phase==="lobby"){
+el("h2",t.room+s.code);
+el("p",t.inroom+"\n"+s.players.map(p=>p.name).join("\n"));
+if(!hostConn&&s.players.length>1)el("button",t.start,next,"main");
+return}
+const q=(lang==="hi"?H:Q)[s.round%Q.length];
+const say=n=>s.answers[n]===undefined?t.none:q[s.answers[n]];
+el("h2",s.hot+" "+q[0]);
+if(s.phase==="ask"){
+if(s.done.includes(me))el("p",t.locked);
+else{
+el("p",s.hot===me?t.pick:t.guess+s.hot);
+q.slice(1).forEach((a,i)=>el("button",a,()=>send(i+1)))}
+if(!hostConn)el("button",t.reveal,reveal)}
+else{
+el("p",s.hot+t.picked+say(s.hot));
+el("p",s.players.filter(p=>p.name!==s.hot).map(p=>p.name+": "+say(p.name)).join("\n"));
+if(!hostConn)el("button",t.next,next,"main")}
+board(s,t)}
+
+$("lang").onclick=()=>{
+lang=lang==="en"?"hi":"en";const t=T[lang];
+$("lang").textContent=lang==="en"?"हिंदी":"English";
+document.querySelector("h1").textContent=t.title;
+$("name").placeholder=t.name;$("code").placeholder=t.code;
+$("make").textContent=t.make;$("join").textContent=t.join;
+if(last)render(last)};
+
+/* host only */
+const active=()=>players.filter(p=>p.on);
+const hot=()=>players[round%players.length];
+function broadcast(){
+const s={code:$("code").value,phase,round,hot:round<0?"":hot().name,
+players:players.map(p=>({name:p.name,score:p.score})),
+done:Object.keys(answers),gain:phase==="reveal"?gain:[],answers:phase==="reveal"?answers:{}};
+players.forEach(p=>{if(p.on&&p.conn)p.conn.send(s)});
+render(s)}
+function next(){
+round++;
+for(let i=0;i<players.length&&!hot().on;i++)round++;
+answers={};gain=[];phase="ask";broadcast()}
+function reveal(){
+if(phase!=="ask")return;
+phase="reveal";
+const right=answers[hot().name];
+if(right)players.forEach(p=>{if(p!==hot()&&answers[p.name]===right){p.score++;gain.push(p.name)}});
+broadcast()}
+function record(name,a){
+if(phase!=="ask")return;
+answers[name]=a;
+if(active().every(p=>p.name in answers))reveal();else broadcast()}
+
+function send(a){hostConn?hostConn.send({answer:a}):record(me,a)}
+
+function ready(){
+me=$("name").value.trim();
+if(!me){$("msg").textContent="Type your name first.";return false}
+if(!window.Peer){$("msg").textContent="Couldn’t load. Check your internet and reload.";return false}
+$("msg").textContent="Connecting…";return true}
+const entered=()=>{$("start").hidden=true;$("msg").textContent=""};
+
+$("make").onclick=()=>{
+if(!ready())return;
+const code=Array.from({length:4},()=>"ABCDEFGHJKMNPQRSTUVWXYZ"[Math.random()*23|0]).join("");
+const peer=new Peer(PREFIX+code);
+peer.on("open",()=>{$("code").value=code;players=[{name:me,score:0,on:true}];entered();broadcast()});
+peer.on("error",()=>$("msg").textContent="Connection problem. Reload and try again.");
+peer.on("connection",conn=>{
+let player;
+conn.on("data",d=>{
+if(d.name&&!player){
+const name=String(d.name).slice(0,12);
+let p=players.find(x=>x.name===name);
+if(p&&p.on){conn.send({error:"That name is taken. Reload and use another."});return}
+if(!p){p={name,score:0};players.push(p)}
+p.on=true;p.conn=conn;player=p;broadcast()}
+else if(player&&d.answer){if([1,2,3,4].includes(d.answer))record(player.name,d.answer)}});
+conn.on("close",()=>{if(player&&player.conn===conn){player.on=false;broadcast()}})})};
+
+$("join").onclick=()=>{
+const code=$("code").value.trim().toUpperCase();
+if(!ready())return;
+const peer=new Peer();
+peer.on("error",()=>$("msg").textContent="Room not found. Check the code, reload and try again.");
+peer.on("open",()=>{
+hostConn=peer.connect(PREFIX+code,{reliable:true});
+hostConn.on("open",()=>hostConn.send({name:me}));
+hostConn.on("data",s=>{if(s.error){$("msg").textContent=s.error;return}entered();render(s)});
+hostConn.on("close",()=>$("msg").textContent="Disconnected. Reload and join with the same name.")})};
+</script>
+</body>
+</html>
